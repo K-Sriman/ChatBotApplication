@@ -25,9 +25,9 @@ interface State {
 }
 
 class ChatBox extends React.Component<IChatBoxProps, State> {
-  private chatsEndRef: React.RefObject<HTMLDivElement>;
-  userImage = `/_layouts/15/userphoto.aspx?size=S&accountname=${this.props.user.loginName}`;
-  private inputRef: React.RefObject<HTMLInputElement>; 
+  private chatsEndRef = React.createRef<HTMLDivElement>();
+  private inputRef = React.createRef<HTMLInputElement>();
+  private userImage = `/_layouts/15/userphoto.aspx?size=S&accountname=${this.props.user.loginName}`;
 
   constructor(props: IChatBoxProps) {
     super(props);
@@ -38,216 +38,216 @@ class ChatBox extends React.Component<IChatBoxProps, State> {
       NoInputWarning: false,
       isFullScreen: false, 
     };
-    this.chatsEndRef = React.createRef();
-    this.inputRef = React.createRef(); 
   }
 
-
+  componentDidUpdate(_: IChatBoxProps, prevState: State): void {
+    const { isChatActive, messages } = this.state;
   
-  componentDidUpdate(_: IChatBoxProps, prevState: State) : void {
-    if (this.state.isChatActive && !prevState.isChatActive && this.inputRef.current) {
+    if (isChatActive && !prevState.isChatActive && this.inputRef.current) { 
       this.inputRef.current.focus();
     }
-    
-    if (prevState.messages.length !== this.state.messages.length) {
+    if (prevState.messages.length !== messages.length) {
       this.scrollToBottom();
     }
   }
-  
+
+  getFormattedTimestamp(): string {
+    return new Date().toLocaleTimeString(undefined, {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+
+  scrollToBottom = (): void => {
+    this.chatsEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  };
+
   handleChatToggle = (): void => {
-    this.setState(
-      (prev) => ({ isChatActive: !prev.isChatActive }),
-      () => {
-        if (this.state.isChatActive && this.state.messages.length === 0) {
-          this.addBotMessage(`Hello ${this.props.user.displayName}, how can I help you?`);
-        }
+    this.setState((prev) => {
+      const toggled = !prev.isChatActive;
+      return { isChatActive: toggled, NoInputWarning: false };
+    }, () => {
+      if (this.state.isChatActive && this.state.messages.length === 0) {
+        this.addBotMessage(`Hello ${this.props.user.displayName}, how can I help you?`);
       }
-    );
+    });
   };
-
-  scrollToBottom = () : void=> {
-    if (this.chatsEndRef.current) {
-      this.chatsEndRef.current.scrollIntoView({ behavior: "smooth" });
-    }
-  };
-
- 
 
   handleClose = (): void => {
     this.setState({ isChatActive: false, NoInputWarning: false });
   };
 
-  handleMsgSend = async (): Promise<void> => {
-    const text = this.state.inputText.trim();
-    if (text) {
-      this.addMessage("user", text);
-      this.setState({ inputText: "" });
-   
-      await this.generateBotResponse(text);
-    } else {
-      this.setState({
-        NoInputWarning: true,
-      });
-    }
+  handleMaximize = (): void => {
+    this.setState((prev) => ({ isFullScreen: !prev.isFullScreen }));
   };
-  
-
-   
-  handleMaximize = ():void => {
-    this.setState((prevState) => ({
-      isFullScreen: !prevState.isFullScreen,
-    }));
-  };
-
- 
-  async generateBotResponse(text: string): Promise<void> {
-    const timestamp = new Date().toLocaleTimeString(undefined, {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  
-    this.setState((prev) => ({
-      messages: [...prev.messages, { sender: 'bot', content: 'Thinking...', timestamp }],
-    }));
-  
-    try {
-      const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${key.openrouter}`, 
-          "Content-Type": "application/json",
-          "HTTP-Referer": "https://x2k47.sharepoint.com", 
-          "X-Title": "SPFx Chatbot", 
-        },
-        body: JSON.stringify({
-          model: "qwen/qwen3-0.6b-04-28:free", 
-          messages: [
-            {
-              role: "user",
-              content: text,
-            },
-          ],
-        }),
-      });
-  
-      const data = await response.json();
-      const finalText = data?.choices?.[0]?.message?.content || strings.msg.NotUnderstood;
-  
-      this.setState((prev) => {
-        const updated = [...prev.messages];
-        updated.pop(); 
-        updated.push({ sender: "bot", content: finalText, timestamp });
-        return { messages: updated };
-      });
-    } catch (error) {
-      console.error("API error:", error);
-      this.setState((prev) => {
-        const updated = [...prev.messages];
-        updated.pop();
-        updated.push({ sender: "bot", content: strings.msg.WentWrong, timestamp });
-        return { messages: updated };
-      });
-    }
-  }
-  
 
   handleInputChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
     this.setState({ inputText: e.target.value, NoInputWarning: false });
   };
 
-  private addMessage(sender: "user" | "bot", content: string): void {
-    const timestamp = new Date().toLocaleTimeString(undefined, {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+  handleMsgSend = async (): Promise<void> => {
+    const text = this.state.inputText.trim();
+    if (!text) {
+      this.setState({ NoInputWarning: true });
+      return;
+    }
+
+    this.addMessage("user", text);
+    this.setState({ inputText: "" });
+    await this.generateBotResponse(text);
+  };
+
+  addMessage(sender: "user" | "bot", content: string): void {
+    const timestamp = this.getFormattedTimestamp();
     this.setState((prev) => ({
       messages: [...prev.messages, { sender, content, timestamp }],
     }));
   }
 
-  private addBotMessage(msg: string): void {
-    // const editedmsg = this.parseBold(msg);
-    this.addMessage("bot", msg);
+  addBotMessage(content: string): void {
+    this.addMessage("bot", content);
   }
 
-  
-  parseText = (text: string) :string => {
-    // Convert markdown-style **bold** to <strong> and *italic* to <em>
-    const formattedText = text
-      .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>') // Convert bold markdown to <strong>
-      .replace(/\*(.*?)\*/g, '<em>$1</em>') // Convert italic markdown to <em>
-      .replace(/\n/g, '<br />'); // Replace newlines with <br /> for line breaks
-  
-    return formattedText;
-  };
+  parseText(text: string): string {
+    return text
+      .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
+      .replace(/\*(.*?)\*/g, "<em>$1</em>")
+      .replace(/\n/g, "<br />");
+  }
 
- 
-  
+  async generateBotResponse(userInput: string): Promise<void> {
+    const timestamp = this.getFormattedTimestamp();
+    const thinkingMessage: IMessage = {
+      sender: "bot",
+      content: "Thinking...",
+      timestamp,
+    };
+
+    this.setState((prev) => ({
+      messages: [...prev.messages, thinkingMessage],
+    }));
+
+    const chatHistory = [
+      ...this.state.messages.map((msg) => ({
+        role: msg.sender === "user" ? "user" : "model",
+        parts: [{ text: msg.content }],
+      })),
+      {
+        role: "user",
+        parts: [{ text: userInput }],
+      },
+    ];
+
+    for (const apiKey of key.gemini) {
+      try {
+        const response = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ contents: chatHistory }),
+          }
+        );
+
+        if (response.status === 429) {
+          console.warn("Quota exhausted for key:", apiKey);
+          continue;
+        }
+
+        if (!response.ok) {
+          const err = await response.json();
+          throw new Error(err?.error?.message || "Unknown API error");
+        }
+
+        const data = await response.json();
+        const finalText =
+          data?.candidates?.[0]?.content?.parts?.[0]?.text || "I couldn't understand that.";
+
+        this.replaceThinkingWithBotResponse(finalText, timestamp);
+        return;
+
+      } catch (error) {
+        console.error("API error with key:", apiKey, error);
+      }
+    }
+
+    this.replaceThinkingWithBotResponse(
+      "All API keys are exhausted. Please try again later.",
+      timestamp
+    );
+  }
+
+  replaceThinkingWithBotResponse(content: string, timestamp: string): void {
+    this.setState((prev) => {
+      const updated = [...prev.messages];
+      updated.pop(); // Remove "Thinking..." message
+      updated.push({ sender: "bot", content, timestamp });
+      return { messages: updated };
+    });
+  }
 
   render(): JSX.Element {
-    const { isFullScreen } = this.state;
+    const { isChatActive, messages, inputText, NoInputWarning, isFullScreen } = this.state;
 
     return (
       <>
         <div className={styles.chatButton} onClick={this.handleChatToggle}>
           {strings.buttons.chathere}
         </div>
-        {this.state.isChatActive && (
-          <div
-            className={`${styles.chatBox} ${isFullScreen ? styles.fullScreen : styles.minimized}`}
-          >
-           <div className={styles.header}>
+
+        {isChatActive && (
+          <div className={`${styles.chatBox} ${isFullScreen ? styles.fullScreen : styles.minimized}`}>
+            <div className={styles.header}>
               <div className={styles.title}>{strings.Assistant}</div>
               <div>
-                {isFullScreen ? (
-                  <div> 
-                    <img src="https://cdn-icons-png.flaticon.com/512/318/318141.png" alt=""  className={styles.maximizeBtn} onClick={this.handleMaximize}/>
-                    <img src="https://cdn-icons-png.flaticon.com/512/2976/2976286.png" alt=""  className={styles.close} onClick={this.handleClose}/>
-                  </div>
-                ) : (
-                  <div> 
-                    <img src="https://cdn-icons-png.flaticon.com/512/3889/3889434.png" alt=""  className={styles.maximizeBtn} onClick={this.handleMaximize}/>
-                    <img src="https://cdn-icons-png.flaticon.com/512/2976/2976286.png" alt=""  className={styles.close} onClick={this.handleClose}/>
-                  </div>
-                )}
+                <img
+                  src={isFullScreen
+                    ? "https://cdn-icons-png.flaticon.com/512/318/318141.png"
+                    : "https://cdn-icons-png.flaticon.com/512/3889/3889434.png"}
+                  alt=""
+                  className={styles.maximizeBtn}
+                  onClick={this.handleMaximize}
+                />
+                <img
+                  src="https://cdn-icons-png.flaticon.com/512/2976/2976286.png"
+                  alt=""
+                  className={styles.close}
+                  onClick={this.handleClose}
+                />
               </div>
             </div>
 
             <div className={styles.chatsContainer}>
-              {this.state.messages.map((m, i) => (
+              {messages.map((msg, index) => (
                 <div
-                  key={i}
-                  className={`${styles.chatMessage} ${
-                    m.sender === "user" ? styles.userMessage : styles.botMessage
-                  }`}
+                  key={index}
+                  className={`${styles.chatMessage} ${msg.sender === "user" ? styles.userMessage : styles.botMessage}`}
                 >
                   <div className={styles.profilePic}>
                     <img
-                      src={m.sender === "user" ? this.userImage : "https://cdn-icons-png.flaticon.com/512/18355/18355220.png"}
-                      alt={m.sender}
+                      src={
+                        msg.sender === "user"
+                          ? this.userImage
+                          : "https://cdn-icons-png.flaticon.com/512/18355/18355220.png"
+                      }
+                      alt={msg.sender}
                     />
                   </div>
-                  <div className={styles.bubble}> 
-                    <p
-                    dangerouslySetInnerHTML={{
-                      __html: this.parseText(m.content),  
-                    }}
-                  />
-                    <span className={styles.timestamp}>{m.timestamp}</span>
+                  <div className={styles.bubble}>
+                    <p dangerouslySetInnerHTML={{ __html: this.parseText(msg.content) }} />
+                    <span className={styles.timestamp}>{msg.timestamp}</span>
                   </div>
                 </div>
               ))}
               <div ref={this.chatsEndRef}></div>
-              
-            {this.state.NoInputWarning && (
-              <p className={styles.NoInputWarn}>{strings.enterSomething}</p>
-            )}
+              {NoInputWarning && <p className={styles.NoInputWarn}>{strings.enterSomething}</p>}
             </div>
+
             <div className={styles.inputRow}>
               <input
                 type="text"
-                value={this.state.inputText}
-                ref={this.inputRef} 
+                value={inputText}
+                ref={this.inputRef}
                 onChange={this.handleInputChange}
                 onKeyPress={(e) => e.key === "Enter" && this.handleMsgSend()}
                 onKeyDown={(e) => e.key === "Escape" && this.handleClose()}
